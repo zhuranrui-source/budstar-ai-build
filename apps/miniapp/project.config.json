@@ -1,0 +1,12 @@
+{
+  "appid": "wxf65559b52922fbba",
+  "projectname": "budstar-family",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "dist/",
+  "setting": {
+    "es6": true,
+    "minified": true,
+    "urlCheck": false
+  },
+  "description": "BudStar 家庭视图小程序（深圳星芽创想科技有限公司）"
+}
