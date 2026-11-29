@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import {
   AuditBusinessWrite,
   RequirePlatformCapability,
@@ -20,6 +28,14 @@ export class PlatformToolAccountsController {
   @AuditBusinessWrite('tool-account')
   create(@Body() body: unknown) {
     return this.accounts.create(body);
+  }
+
+  /** 查看密码：每次查看都记审计 */
+  @Get(':id/password')
+  @Header('Cache-Control', 'no-store')
+  @AuditBusinessWrite('tool-account-password-view')
+  revealPassword(@Param('id') id: string) {
+    return this.accounts.revealPassword(id);
   }
 
   @Patch(':id')

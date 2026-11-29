@@ -56,6 +56,41 @@ function extendedExpiry(account: ToolAccount, days: number): string {
   return new Date(from + days * DAY).toISOString();
 }
 
+function EyeIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      {open ? <circle cx="12" cy="12" r="3" /> : <path d="M3 3l18 18" />}
+    </svg>
+  );
+}
+
+/** 不依赖剪贴板权限的复制：选中隐藏文本框再复制 */
+function legacyCopy(text: string): boolean {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  area.remove();
+  return ok;
+}
+
+function without(map: Record<string, string>, key: string) {
+  const next = { ...map };
+  delete next[key];
+  return next;
+}
+
 function fmt(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString('zh-CN', { hour12: false }) : '—';
 }
@@ -77,6 +112,10 @@ export default function ToolAccountsPage() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // 点了小眼睛的账号，id → 明文密码（只在本页内存里）
+  const [shown, setShown] = useState<Record<string, string>>({});
+  // 复制结果直接显示在按钮上：id → 已复制 / 失败
+  const [copied, setCopied] = useState<Record<string, 'ok' | 'fail'>>({});
 
   const handleError = useCallback((cause: unknown) => {
     if (cause instanceof SessionExpiredError) {
@@ -180,6 +219,87 @@ export default function ToolAccountsPage() {
     }
   }
 
+  async function fetchPassword(account: ToolAccount): Promise<string | null> {
+    if (shown[account.id]) return shown[account.id];
+    try {
+      const { password } = await client.revealToolAccountPassword(account.id);
+      return password;
+    } catch (cause) {
+      handleError(cause);
+      return null;
+    }
+  }
+
+  async function togglePassword(account: ToolAccount) {
+    setError('');
+    if (shown[account.id]) {
+      setShown((s) => without(s, account.id));
+      return;
+    }
+    const password = await fetchPassword(account);
+    if (password) setShown((s) => ({ ...s, [account.id]: password }));
+  }
+
+  function flashCopied(id: string, result: 'ok' | 'fail') {
+    setCopied((c) => ({ ...c, [id]: result }));
+    window.setTimeout(() => setCopied((c) => {
+      const next = { ...c };
+      delete next[id];
+      return next;
+    }), 2000);
+  }
+
+  async function copyPassword(account: ToolAccount) {
+    setError('');
+    const known = shown[account.id];
+    if (known) {
+      // 已经拿到密码：在点击里同步复制，浏览器一定允许
+      const ok =
+        legacyCopy(known) ||
+        (await navigator.clipboard?.writeText(known).then(
+          () => true,
+          () => false,
+        )) === true;
+      flashCopied(account.id, ok ? 'ok' : 'fail');
+      return;
+    }
+    const pending = client
+      .revealToolAccountPassword(account.id)
+      .then((r) => r.password);
+    // 还没拿到密码：先占住剪贴板，密码回来再写进去（Chrome / Safari 都支持）
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      try {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/plain': pending.then((p) => new Blob([p], { type: 'text/plain' })),
+          }),
+        ]);
+        flashCopied(account.id, 'ok');
+        return;
+      } catch {
+        // 落到下面的办法
+      }
+    }
+    let password: string;
+    try {
+      password = await pending;
+    } catch (cause) {
+      handleError(cause);
+      flashCopied(account.id, 'fail');
+      return;
+    }
+    const ok =
+      (await navigator.clipboard?.writeText(password).then(
+        () => true,
+        () => false,
+      )) === true || legacyCopy(password);
+    if (!ok) {
+      // 实在复制不了：把密码显示出来，手动复制
+      setShown((m) => ({ ...m, [account.id]: password }));
+    }
+    flashCopied(account.id, ok ? 'ok' : 'fail');
+  }
+
   function extend(account: ToolAccount, days: number) {
     const expiresAt = extendedExpiry(account, days);
     void act(account, { expiresAt }, `${account.username} 已续期到 ${fmt(expiresAt)}`);
@@ -188,6 +308,7 @@ export default function ToolAccountsPage() {
   function resetPassword(account: ToolAccount) {
     if (!window.confirm(`给 ${account.username} 重置密码？旧密码会立即失效。`)) return;
     const next = generatePassword();
+    setShown((s) => without(s, account.id));
     void act(
       account,
       { password: next },
@@ -309,6 +430,7 @@ export default function ToolAccountsPage() {
               <tr style={{ textAlign: 'left' }}>
                 <th>账号</th>
                 <th>使用人</th>
+                <th>密码</th>
                 <th>工具</th>
                 <th>状态</th>
                 <th>到期时间</th>
@@ -325,6 +447,45 @@ export default function ToolAccountsPage() {
                   <tr key={account.id} style={{ borderTop: '1px solid #e4e4e7' }}>
                     <td>{account.username}</td>
                     <td>{account.displayName}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {account.passwordViewable ? (
+                        <>
+                          <code style={{ fontFamily: 'ui-monospace, Menlo, monospace', minWidth: 96, display: 'inline-block' }}>
+                            {shown[account.id] ?? '••••••••'}
+                          </code>{' '}
+                          <button
+                            type="button"
+                            className="ops-text-button"
+                            title={shown[account.id] ? '隐藏密码' : '显示密码'}
+                            aria-label={shown[account.id] ? '隐藏密码' : '显示密码'}
+                            onClick={() => void togglePassword(account)}
+                          >
+                            <EyeIcon open={Boolean(shown[account.id])} />
+                          </button>{' '}
+                          <button
+                            type="button"
+                            className="ops-text-button"
+                            onClick={() => void copyPassword(account)}
+                            style={{
+                              color:
+                                copied[account.id] === 'ok'
+                                  ? '#15803d'
+                                  : copied[account.id] === 'fail'
+                                    ? '#b91c1c'
+                                    : undefined,
+                            }}
+                          >
+                            {copied[account.id] === 'ok'
+                              ? '已复制 ✓'
+                              : copied[account.id] === 'fail'
+                                ? '复制失败'
+                                : '复制'}
+                          </button>
+                        </>
+                      ) : (
+                        <span style={{ color: '#a1a1aa' }}>重置后可查看</span>
+                      )}
+                    </td>
                     <td>{account.tools.map((t) => TOOL_LABELS[t] ?? t).join('、')}</td>
                     <td style={{ color: status.color, fontWeight: 600 }}>{status.text}</td>
                     <td>{fmt(account.expiresAt)}</td>
