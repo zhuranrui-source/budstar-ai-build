@@ -34,6 +34,19 @@ export class ForbiddenError extends ApiRequestError {
   }
 }
 
+/** 内部工具（如视频画布）的使用账号 */
+export type ToolAccount = {
+  id: string;
+  username: string;
+  displayName: string;
+  status: 'ACTIVE' | 'SUSPENDED';
+  expiresAt: string;
+  tools: string[];
+  lastLoginAt: string | null;
+  createdAt: string;
+  userKey: string;
+};
+
 export class AdminApiClient {
   constructor(
     private readonly baseUrl: string,
@@ -147,6 +160,40 @@ export class AdminApiClient {
       method: 'POST',
       body: JSON.stringify(body),
     });
+  }
+
+  async listToolAccounts() {
+    return this.authenticatedRequest<ToolAccount[]>('/platform/tool-accounts');
+  }
+
+  async createToolAccount(body: {
+    username: string;
+    displayName: string;
+    password: string;
+    expiresAt: string;
+    tools?: string[];
+  }) {
+    return this.authenticatedRequest<ToolAccount>(
+      '/platform/tool-accounts',
+      undefined,
+      { method: 'POST', body: JSON.stringify(body) },
+    );
+  }
+
+  async updateToolAccount(
+    id: string,
+    body: {
+      displayName?: string;
+      password?: string;
+      expiresAt?: string;
+      status?: 'ACTIVE' | 'SUSPENDED';
+    },
+  ) {
+    return this.authenticatedRequest<ToolAccount>(
+      `/platform/tool-accounts/${encodeURIComponent(id)}`,
+      undefined,
+      { method: 'PATCH', body: JSON.stringify(body) },
+    );
   }
 
   async getCampusOverview(campusId: string) {

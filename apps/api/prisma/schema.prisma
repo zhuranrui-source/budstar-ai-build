@@ -834,3 +834,23 @@ model PlanetComment {
   @@index([status, createdAt])
   @@index([authorAccountId, createdAt])
 }
+
+/// 内部工具（如 OpenRHTV 视频画布）的使用账号，由平台管理员在后台分配。
+/// 和官网/家长/员工账号分开，过期或停用后不能再登录工具。
+model ToolAccount {
+  id           String            @id @default(uuid()) @db.Uuid
+  username     String            @unique @db.VarChar(32)
+  displayName  String            @db.VarChar(64)
+  /// scrypt$<salt base64>$<hash base64>
+  passwordHash String            @db.VarChar(255)
+  status       UserAccountStatus @default(ACTIVE)
+  /// 到这个时间就不能再用
+  expiresAt    DateTime
+  /// 开通了哪些工具，如 ["openrhtv"]
+  tools        String[]          @default([])
+  /// 工具里已有数据用的旧用户 ID（为空就用 id）
+  toolUserKey  String?           @unique @db.VarChar(64)
+  lastLoginAt  DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+}

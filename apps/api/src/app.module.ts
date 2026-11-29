@@ -16,6 +16,7 @@ import { PlatformModule } from './platform/platform.module';
 import { ObjectStorageModule } from './object-storage/object-storage.module';
 import { SubmissionsModule } from './submissions/submissions.module';
 import { SubjectCoursesModule } from './subject-courses/subject-courses.module';
+import { ToolAccountsModule } from './tool-accounts/tool-accounts.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { SubjectCoursesModule } from './subject-courses/subject-courses.module';
     SubmissionsModule,
     SubjectCoursesModule,
     AiTeacherModule,
+    ToolAccountsModule,
   ],
   controllers: [AppController],
 })

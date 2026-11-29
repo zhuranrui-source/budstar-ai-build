@@ -10,7 +10,8 @@ export type OpsNavKey =
   | 'planet-comments'
   | 'subject-courses'
   | 'platform-leads'
-  | 'consumer-accounts';
+  | 'consumer-accounts'
+  | 'tool-accounts';
 
 type NavItem = { key: OpsNavKey; href: string; label: string };
 
@@ -32,6 +33,11 @@ const PLATFORM_NAV: NavItem[] = [
     key: 'consumer-accounts',
     href: '/platform/consumer-accounts',
     label: '客户账号',
+  },
+  {
+    key: 'tool-accounts',
+    href: '/platform/tool-accounts',
+    label: '工具账号',
   },
 ];
 
