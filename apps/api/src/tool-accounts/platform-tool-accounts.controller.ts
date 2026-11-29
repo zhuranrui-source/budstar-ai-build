@@ -22,6 +22,13 @@ export class PlatformToolAccountsController {
     return this.accounts.create(body);
   }
 
+  /** 查看密码：每次查看都记审计 */
+  @Get(':id/password')
+  @AuditBusinessWrite('tool-account-password-view')
+  revealPassword(@Param('id') id: string) {
+    return this.accounts.revealPassword(id);
+  }
+
   @Patch(':id')
   @AuditBusinessWrite('tool-account')
   update(@Param('id') id: string, @Body() body: unknown) {

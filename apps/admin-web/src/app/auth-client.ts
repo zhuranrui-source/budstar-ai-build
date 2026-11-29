@@ -45,6 +45,7 @@ export type ToolAccount = {
   lastLoginAt: string | null;
   createdAt: string;
   userKey: string;
+  passwordViewable: boolean;
 };
 
 export class AdminApiClient {
@@ -177,6 +178,12 @@ export class AdminApiClient {
       '/platform/tool-accounts',
       undefined,
       { method: 'POST', body: JSON.stringify(body) },
+    );
+  }
+
+  async revealToolAccountPassword(id: string) {
+    return this.authenticatedRequest<{ password: string }>(
+      `/platform/tool-accounts/${encodeURIComponent(id)}/password`,
     );
   }
 

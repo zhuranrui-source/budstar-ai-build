@@ -1,4 +1,7 @@
 import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
   createHmac,
   randomBytes,
   scryptSync,
@@ -16,6 +19,7 @@ export type ToolAccountRecord = {
   username: string;
   displayName: string;
   passwordHash: string;
+  passwordCipher: string | null;
   status: 'ACTIVE' | 'SUSPENDED';
   expiresAt: Date;
   tools: string[];
@@ -27,7 +31,12 @@ export type ToolAccountRecord = {
 
 export type ToolAccountCreate = Pick<
   ToolAccountRecord,
-  'username' | 'displayName' | 'passwordHash' | 'expiresAt' | 'tools'
+  | 'username'
+  | 'displayName'
+  | 'passwordHash'
+  | 'passwordCipher'
+  | 'expiresAt'
+  | 'tools'
 >;
 
 export type ToolAccountPatch = Partial<
@@ -35,6 +44,7 @@ export type ToolAccountPatch = Partial<
     ToolAccountRecord,
     | 'displayName'
     | 'passwordHash'
+    | 'passwordCipher'
     | 'expiresAt'
     | 'status'
     | 'tools'
@@ -62,6 +72,8 @@ export type ToolAccountView = {
   createdAt: string;
   /** 工具里用来区分数据的用户 ID */
   userKey: string;
+  /** 后台能不能查看密码（旧账号重置一次密码后才能看） */
+  passwordViewable: boolean;
 };
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,20}$/;
@@ -150,7 +162,40 @@ export function toView(account: ToolAccountRecord): ToolAccountView {
     lastLoginAt: account.lastLoginAt?.toISOString() ?? null,
     createdAt: account.createdAt.toISOString(),
     userKey: account.toolUserKey ?? account.id,
+    passwordViewable: Boolean(account.passwordCipher),
   };
+}
+
+function cipherKey(secret: string): Buffer {
+  return createHash('sha256').update(secret).digest();
+}
+
+/** v1:<iv>:<tag>:<密文>，都是 base64 */
+export function encryptPassword(password: string, secret: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', cipherKey(secret), iv);
+  const body = Buffer.concat([cipher.update(password, 'utf8'), cipher.final()]);
+  return [
+    'v1',
+    iv.toString('base64'),
+    cipher.getAuthTag().toString('base64'),
+    body.toString('base64'),
+  ].join(':');
+}
+
+export function decryptPassword(stored: string, secret: string): string {
+  const [version, iv, tag, body] = stored.split(':');
+  if (version !== 'v1' || !iv || !tag || !body) throw new Error('bad cipher');
+  const decipher = createDecipheriv(
+    'aes-256-gcm',
+    cipherKey(secret),
+    Buffer.from(iv, 'base64'),
+  );
+  decipher.setAuthTag(Buffer.from(tag, 'base64'));
+  return Buffer.concat([
+    decipher.update(Buffer.from(body, 'base64')),
+    decipher.final(),
+  ]).toString('utf8');
 }
 
 function b64url(data: Buffer | string): string {
@@ -164,7 +209,48 @@ export class ToolAccountsService {
     private readonly store: ToolAccountStore,
     private readonly secret: string | undefined,
     private readonly clock: () => Date = () => new Date(),
+    private readonly passwordKey?: string,
   ) {}
+
+  /** 有密钥才存可查看的密码 */
+  private sealPassword(password: string): string | null {
+    return this.passwordKey && this.passwordKey.length >= 32
+      ? encryptPassword(password, this.passwordKey)
+      : null;
+  }
+
+  /** 后台查看密码。调用方负责权限和审计。 */
+  async revealPassword(id: string): Promise<{ password: string }> {
+    const account = await this.store.findById(id);
+    if (!account) {
+      throw new ApiException(HttpStatus.NOT_FOUND, 'NOT_FOUND', '账号不存在');
+    }
+    if (!account.passwordCipher) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'CONFLICT',
+        '这个账号是早期创建的，看不到密码。重置一次密码后就能查看',
+      );
+    }
+    if (!this.passwordKey || this.passwordKey.length < 32) {
+      throw new ApiException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        'SERVICE_UNAVAILABLE',
+        '查看密码还没配置好',
+      );
+    }
+    try {
+      return {
+        password: decryptPassword(account.passwordCipher, this.passwordKey),
+      };
+    } catch {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'CONFLICT',
+        '密码解不开（密钥可能换过），请重置密码',
+      );
+    }
+  }
 
   // ---------- 后台管理 ----------
 
@@ -194,6 +280,7 @@ export class ToolAccountsService {
       username,
       displayName,
       passwordHash: hashPassword(password),
+      passwordCipher: this.sealPassword(password),
       expiresAt,
       tools,
     });
@@ -211,7 +298,9 @@ export class ToolAccountsService {
       patch.displayName = parseDisplayName(input.displayName);
     }
     if (input.password !== undefined) {
-      patch.passwordHash = hashPassword(parsePassword(input.password));
+      const password = parsePassword(input.password);
+      patch.passwordHash = hashPassword(password);
+      patch.passwordCipher = this.sealPassword(password);
     }
     if (input.expiresAt !== undefined) {
       patch.expiresAt = parseExpiresAt(input.expiresAt, this.clock());

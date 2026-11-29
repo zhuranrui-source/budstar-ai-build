@@ -19,7 +19,12 @@ import {
         const store = process.env.DATABASE_URL
           ? new PrismaToolAccountStore(prisma)
           : new InMemoryToolAccountStore();
-        return new ToolAccountsService(store, process.env.TOOL_AUTH_SECRET);
+        return new ToolAccountsService(
+          store,
+          process.env.TOOL_AUTH_SECRET,
+          undefined,
+          process.env.TOOL_PASSWORD_KEY,
+        );
       },
       inject: [PrismaService],
     },

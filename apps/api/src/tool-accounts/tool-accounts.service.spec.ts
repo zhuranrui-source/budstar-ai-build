@@ -219,3 +219,56 @@ describe('ToolAccountsService', () => {
     ).toBe(503);
   });
 });
+
+describe('ToolAccountsService password viewing', () => {
+  const KEY = 'k'.repeat(40);
+  const inDays = (days: number) =>
+    new Date(Date.now() + days * DAY).toISOString();
+
+  it('lets the admin read back the current password', async () => {
+    const service = new ToolAccountsService(
+      new InMemoryToolAccountStore(),
+      SECRET,
+      undefined,
+      KEY,
+    );
+    const view = await service.create({
+      username: 'sun',
+      displayName: '孙八',
+      password: 'abc12345',
+      expiresAt: inDays(30),
+    });
+    expect(view.passwordViewable).toBe(true);
+    expect(JSON.stringify(await service.list())).not.toContain('abc12345');
+    await expect(service.revealPassword(view.id)).resolves.toEqual({
+      password: 'abc12345',
+    });
+    await service.update(view.id, { password: 'new12345' });
+    await expect(service.revealPassword(view.id)).resolves.toEqual({
+      password: 'new12345',
+    });
+  });
+
+  it('cannot show passwords without the key or for old accounts', async () => {
+    const store = new InMemoryToolAccountStore();
+    const noKey = new ToolAccountsService(store, SECRET);
+    const view = await noKey.create({
+      username: 'zhou',
+      displayName: '周九',
+      password: 'abc12345',
+      expiresAt: inDays(30),
+    });
+    expect(view.passwordViewable).toBe(false);
+    const withKey = new ToolAccountsService(store, SECRET, undefined, KEY);
+    expect((await errorOf(withKey.revealPassword(view.id))).status).toBe(409);
+    const wrongKey = new ToolAccountsService(store, SECRET, undefined, KEY);
+    await wrongKey.update(view.id, { password: 'abc12345' });
+    const otherKey = new ToolAccountsService(
+      store,
+      SECRET,
+      undefined,
+      'z'.repeat(40),
+    );
+    expect((await errorOf(otherKey.revealPassword(view.id))).status).toBe(409);
+  });
+});

@@ -56,6 +56,12 @@ function extendedExpiry(account: ToolAccount, days: number): string {
   return new Date(from + days * DAY).toISOString();
 }
 
+function without(map: Record<string, string>, key: string) {
+  const next = { ...map };
+  delete next[key];
+  return next;
+}
+
 function fmt(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString('zh-CN', { hour12: false }) : '—';
 }
@@ -77,6 +83,8 @@ export default function ToolAccountsPage() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // 点了小眼睛的账号，id → 明文密码（只在本页内存里）
+  const [shown, setShown] = useState<Record<string, string>>({});
 
   const handleError = useCallback((cause: unknown) => {
     if (cause instanceof SessionExpiredError) {
@@ -180,6 +188,39 @@ export default function ToolAccountsPage() {
     }
   }
 
+  async function fetchPassword(account: ToolAccount): Promise<string | null> {
+    if (shown[account.id]) return shown[account.id];
+    try {
+      const { password } = await client.revealToolAccountPassword(account.id);
+      return password;
+    } catch (cause) {
+      handleError(cause);
+      return null;
+    }
+  }
+
+  async function togglePassword(account: ToolAccount) {
+    setError('');
+    if (shown[account.id]) {
+      setShown((s) => without(s, account.id));
+      return;
+    }
+    const password = await fetchPassword(account);
+    if (password) setShown((s) => ({ ...s, [account.id]: password }));
+  }
+
+  async function copyPassword(account: ToolAccount) {
+    setError('');
+    const password = await fetchPassword(account);
+    if (!password) return;
+    try {
+      await navigator.clipboard.writeText(password);
+      setNotice(`已复制 ${account.username} 的密码`);
+    } catch {
+      setError('浏览器不让复制，请点小眼睛后手动复制');
+    }
+  }
+
   function extend(account: ToolAccount, days: number) {
     const expiresAt = extendedExpiry(account, days);
     void act(account, { expiresAt }, `${account.username} 已续期到 ${fmt(expiresAt)}`);
@@ -188,6 +229,7 @@ export default function ToolAccountsPage() {
   function resetPassword(account: ToolAccount) {
     if (!window.confirm(`给 ${account.username} 重置密码？旧密码会立即失效。`)) return;
     const next = generatePassword();
+    setShown((s) => without(s, account.id));
     void act(
       account,
       { password: next },
@@ -309,6 +351,7 @@ export default function ToolAccountsPage() {
               <tr style={{ textAlign: 'left' }}>
                 <th>账号</th>
                 <th>使用人</th>
+                <th>密码</th>
                 <th>工具</th>
                 <th>状态</th>
                 <th>到期时间</th>
@@ -325,6 +368,33 @@ export default function ToolAccountsPage() {
                   <tr key={account.id} style={{ borderTop: '1px solid #e4e4e7' }}>
                     <td>{account.username}</td>
                     <td>{account.displayName}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {account.passwordViewable ? (
+                        <>
+                          <code style={{ fontFamily: 'ui-monospace, Menlo, monospace', minWidth: 96, display: 'inline-block' }}>
+                            {shown[account.id] ?? '••••••••'}
+                          </code>{' '}
+                          <button
+                            type="button"
+                            className="ops-text-button"
+                            title={shown[account.id] ? '隐藏密码' : '显示密码'}
+                            aria-label={shown[account.id] ? '隐藏密码' : '显示密码'}
+                            onClick={() => void togglePassword(account)}
+                          >
+                            {shown[account.id] ? '🙈' : '👁'}
+                          </button>{' '}
+                          <button
+                            type="button"
+                            className="ops-text-button"
+                            onClick={() => void copyPassword(account)}
+                          >
+                            复制
+                          </button>
+                        </>
+                      ) : (
+                        <span style={{ color: '#a1a1aa' }}>重置后可查看</span>
+                      )}
+                    </td>
                     <td>{account.tools.map((t) => TOOL_LABELS[t] ?? t).join('、')}</td>
                     <td style={{ color: status.color, fontWeight: 600 }}>{status.text}</td>
                     <td>{fmt(account.expiresAt)}</td>
