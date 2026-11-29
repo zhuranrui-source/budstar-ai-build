@@ -20,7 +20,7 @@ const PERIODS = [
   { days: 180, label: '半年' },
   { days: 365, label: '1 年' },
 ];
-const TOOL_LABELS: Record<string, string> = { openrhtv: '视频画布' };
+const TOOL_LABELS: Record<string, string> = { openrhtv: '星芽片场' };
 
 function generatePassword(): string {
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz';
@@ -222,7 +222,7 @@ export default function ToolAccountsPage() {
         </div>
       </header>
       <p className="ops-login-hint">
-        给公司同事分配内部工具（视频画布 budstar-ai.site/openrhtv）的账号和密码。到期或停用后不能再登录，正在使用的人会在
+        给公司同事分配内部工具（星芽片场 budstar-ai.site/openrhtv）的账号和密码。到期或停用后不能再登录，正在使用的人会在
         1 分钟内被退出；续期或启用后可以继续用。每个账号只能看到自己的项目。
       </p>
 
